@@ -16,12 +16,13 @@
  * themselves the two rooms are competing.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { BoardRange, PlayerBoardEntry, PlayerBoardResponse } from '../../shared/types.js';
 import { fetchPlayerBoard } from '../api.js';
 import { COUNTER_SIZE, rowTint } from '../counterArt.js';
 import { Blob } from './Blob.js';
+import { Chevron } from './Chevron.js';
 
 const TABS: { id: BoardRange; label: string }[] = [
   { id: 'week', label: 'This week' },
@@ -117,32 +118,108 @@ function Rows({
     );
   }
 
+  return <Board board={board} />;
+}
+
+/**
+ * The well, holding as many players as it has room for and paging through the
+ * rest.
+ *
+ * Nothing here scrolls, and nothing in the room around it has to. A scroll
+ * surface is the one thing this app cannot count on: inside a Devvit post on a
+ * phone the host feed is liable to take a vertical drag for itself, which is
+ * why the reveal fits on one screen and the wardrobe steps rather than scrolls.
+ * The board tried scrolling twice — the list inside the well, then the room
+ * around it — and both times the players under the fold were unreachable.
+ *
+ * So the well takes whatever height the room has left and the list measures
+ * it: as many rows as fit are shown, and two arrows step to the next lot. On a
+ * tall screen that is the whole board and the arrows never appear.
+ */
+function Board({ board }: { board: PlayerBoardResponse }): React.JSX.Element {
+  const list = useRef<HTMLOListElement>(null);
+  // Every row, until the list has been measured once. Measured before paint,
+  // so the full list is never seen — it is only laid out to be counted.
+  const [fit, setFit] = useState(board.rows.length);
+  const [page, setPage] = useState(0);
+
+  useLayoutEffect(() => {
+    const ol = list.current;
+    if (!ol) return;
+
+    const measure = (): void => {
+      const row = ol.firstElementChild as HTMLElement | null;
+      if (!row) return;
+      const style = getComputedStyle(ol);
+      const gap = parseFloat(style.rowGap) || 0;
+      // Two columns on a wide table, one everywhere else. Read off the grid
+      // rather than off the width, so the stylesheet stays the one place that
+      // decides it.
+      const columns =
+        style.display === 'grid' ? style.gridTemplateColumns.split(' ').length : 1;
+      const height = ol.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      const perColumn = Math.max(1, Math.floor((height + gap) / (row.offsetHeight + gap)));
+      setFit(Math.min(board.rows.length, perColumn * columns));
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(ol);
+    return () => observer.disconnect();
+  }, [board.rows.length]);
+
+  const pages = Math.max(1, Math.ceil(board.rows.length / fit));
+  // A resize can leave fewer pages than the one you were on.
+  const current = Math.min(page, pages - 1);
+  const shown = board.rows.slice(current * fit, current * fit + fit);
+  const first = current * fit + 1;
+  const last = current * fit + shown.length;
+
   return (
     <div className="board">
-      {/* Nothing in the well scrolls: the well is as tall as the players in it
-          and the room around it is what moves. A list scrolling inside a fixed
-          well put the only draggable box on a phone in a strip that held four
-          of these ten rows, which is not a board anybody can read. On a wide
-          table the same list reads across in two columns — which is the one
-          thing about this list the stylesheet cannot work out for itself, so
-          the column's length is handed to it here. */}
+      {/* On a wide table the list reads across in two columns — which is the
+          one thing about this list the stylesheet cannot work out for itself,
+          so the column's length is handed to it here. */}
       <ol
+        ref={list}
         className="board__rows"
-        style={
-          { '--board-rows': Math.ceil(board.rows.length / 2) } as React.CSSProperties
-        }
+        style={{ '--board-rows': Math.ceil(shown.length / 2) } as React.CSSProperties}
       >
-        {board.rows.map((row) => (
+        {shown.map((row) => (
           <Row key={row.userId} row={row} />
         ))}
       </ol>
 
+      {pages > 1 && (
+        <div className="board__pager">
+          <button
+            type="button"
+            className="button block block--yellow stepper__arrow board__step"
+            aria-label="Higher on the board"
+            disabled={current === 0}
+            onClick={() => setPage(current - 1)}
+          >
+            <Chevron back />
+          </button>
+          <span className="board__range" aria-live="polite">
+            {first === last ? first : `${first}\u2013${last}`} of {board.rows.length}
+          </span>
+          <button
+            type="button"
+            className="button block block--yellow stepper__arrow board__step"
+            aria-label="Lower on the board"
+            disabled={current === pages - 1}
+            onClick={() => setPage(current + 1)}
+          >
+            <Chevron back={false} />
+          </button>
+        </div>
+      )}
+
       {/* Returned even when the viewer is already in the list above: a board you
           are absent from is a board you stop opening, and the second glance
-          costs a line. Pinned — `position: sticky` on a phone, the floor of the
-          well on a wide table — so it is on screen the moment the board is,
-          however far down the room the players run, and it is the one row that
-          never moves when the tab changes. */}
+          costs a line. On the floor of the well, so it is the one row that never
+          moves when the tab or the page changes. */}
       {board.you && (
         <div className="board__row board__you">
           <span className="board__rank">{board.you.rank}</span>
