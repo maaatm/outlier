@@ -80,13 +80,6 @@
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/wipe-player"
-      },
-      {
-        "label": "Outlier: probe user flair (temporary)",
-        "description": "Prompt 08 step 0 — set, read back and remove your own flair",
-        "location": "subreddit",
-        "forUserType": "moderator",
-        "endpoint": "/internal/menu/probe-user-flair"
       }
     ]
   },
