@@ -41,7 +41,7 @@ immediately rather than a wait until midnight.
 
 `devvit.json` asks for `permissions.reddit.scope: "user"`. Devvit 0.14.1 deprecated
 `"moderator"` and treats it as `"user"`, so an app cannot hold moderator APIs by declaring
-that it wants them — which means three things this game does are conditional rather than
+that it wants them — which means four things this game does are conditional rather than
 guaranteed:
 
 | Wanted | Where | Without it |
@@ -49,14 +49,16 @@ guaranteed:
 | Link flair (`Daily`, `Open question`) | `core/flair.ts` | Posts go up unlabelled |
 | Distinguish + sticky the summary | `summarize-daily` | Summary is a plain comment |
 | Pin the menu post | `Outlier: pin the menu post` | Post is created, a mod pins it by hand |
+| User flair (`🔥 12`) | `core/streakFlair.ts` | The switch does not render |
 
 **None of them can fail the thing they decorate.** Each is a separate call made *after*
 the post or comment exists, and each is allowed to throw — a refused flair used to travel
 inside `submitCustomPost` as `flairText`, where it could take the whole Daily down with it,
 or reject a player's question and spend one of their three for the day on nothing.
 
-Adding the app account to the subreddit's mod team turns all three back on with no code
-change and no redeploy. Everything else — posting, commenting, the queue, the economy,
+Adding the app account to the subreddit's mod team turns all four back on with no code
+change and no redeploy — the flair needs the **flair** permission (or **all**), and is
+re-checked every `FLAIR_AVAILABILITY_TTL_SECONDS`. Everything else — posting, commenting, the queue, the economy,
 the leaderboards — never needed moderator scope and is unaffected either way.
 
 ---
@@ -375,6 +377,41 @@ notification is this app reaching a phone in somebody's pocket, so absent consen
   ever enqueued. Nothing in `core/push.ts` throws, so a plugin that stops answering costs
   the subreddit a buzz and never its Daily.
 
+### Streak flair, opt-in
+
+A player can choose to wear their current streak as their user flair in the subreddit:
+`🔥 12` beside their name on every post and comment they make there — including the
+comment this game writes for them on the reveal. It is the only part of the game that
+decorates somebody's identity outside the app, so it ships **off** and consent is the
+whole design.
+
+- **The consent is ours to keep.** A player cannot set their own flair through this app —
+  `asUser` has no flair scope — so every write is the app account acting on somebody who
+  asked it to. Reddit has no ledger for "let an app label me", so the answer lives on the
+  `user:` hash as `showFlair`, and absent means off. Turning it off writes `"0"` before
+  Reddit is asked to do anything, so a refused removal never shows a no as a yes; the
+  nightly sweep retries the removal.
+- **Only our own flair is touched.** Every write is preceded by a read of the flair the
+  player wears now, and `isStreakFlair` — an exact match on `^🔥 \d+$` — decides whether it
+  is ours. A flair a moderator gave somebody, or one they chose, is never overwritten or
+  removed: opting in over one is refused with a line under the switch, and nothing is
+  written. A failed read is a write that does not happen.
+- **The number is the streak and nothing else**, on the streak's own yellow (the hex is
+  repeated in `FLAIR_BACKGROUND`, because Reddit draws flair outside this stylesheet). It
+  says nothing about how anybody answered anything.
+- **Written on the first vote of the UTC day**, the same boundary that pays the daily
+  coin, and on no later vote — the streak cannot move twice in a day.
+- **A lapsed streak takes the flair down; it never says `🔥 0`.** `sweep-flair` walks
+  `flair:applied`, which holds only players wearing ours, scored by their last play day,
+  so it reads exactly the ones who may have lapsed.
+- **It needs two things from the subreddit, and the code can check only one.** The app
+  account must be a moderator with the flair permission, or the switch does not render.
+  And user flair must be switched on (Mod Tools → Flair → *Enable user flair in this
+  community*) — with it off, the writes succeed and nothing shows, and that is a setting
+  this app cannot read.
+- **`FLAIR_ENABLED` turns the whole thing off.** Nothing in `core/streakFlair.ts` throws:
+  a vote never fails because a label could not be written.
+
 ---
 
 ## Data model
@@ -402,7 +439,7 @@ user:{userId}          hash   streak, bestStreak, lastPlayedDay, points,
                               totalPlayed, totalHits, weekPoints, weekKey,
                               coins, pity, subDay, subCount, showBlob,
                               freeRolls, joined, joinGrant, earnSeq,
-                              earnSeen, pushAsked
+                              earnSeen, pushAsked, showFlair
 sub:recent:{userId}    hash   submission fingerprint -> "1", TTL 60s
 sub:count:{userId}:{day}  string  questions posted today, TTL 48h
 
@@ -418,6 +455,10 @@ pool:cursor            string index into the shuffled house pool
 lb:points:{YYYY-Www}   zset   userId -> weekly points + tiebreak, TTL 9 days
 lb:points:all          zset   userId -> lifetime points + tiebreak
 users:names            hash   userId -> username
+
+flair:applied          zset   userId -> last play day (days since launch), for
+                              everyone wearing our streak flair
+flair:available        string "1" | "0", TTL 5 min: may the app set flair here
 
 avatars                hash   userId -> "faceId:accessoryId"
 inv:{userId}           hash   itemId -> "1"
@@ -511,10 +552,13 @@ POST /api/submit              { text, labelA, labelB, title? } -> the new post;
                               429 past the day's allowance, 409 on a repeat
 GET  /api/leaderboard/players?range=week|all   players by points banked
 GET  /api/avatar              the pair you are wearing, what you own, your balance,
-                              whether other players may see it, and whether you
-                              are opted in to push
-POST /api/avatar              { face?, accessory?, showBlob?, push? } -> the same
-                              shape; 403 if unowned, 400 if it asks for nothing
+                              whether other players may see it, whether you are
+                              opted in to push, and whether you wear the streak
+                              flair (`flair`, `flairAvailable`, `flairBlocked`)
+POST /api/avatar              { face?, accessory?, showBlob?, push?, flair? } -> the
+                              same shape; 403 if unowned, 400 if it asks for nothing.
+                              `flairBlocked` is true only on the answer to an opt-in
+                              refused because a flair that is not ours is on
 POST /api/box/open            spend a free roll or coins, roll an item
                               -> { item, duplicate, refunded, coins, free, freeRolls }
 GET  /api/today               today's UTC day key
@@ -542,6 +586,11 @@ app to its mod team.
 | `summarize-daily` | `0 0 * * *` | Comment where the *previous* day's split stands, stickied if allowed |
 | `refresh-queue` | hourly | Re-score `queue:pending` from live post upvotes |
 | `sweep-comments` | hourly | Pay tracked comments what their upvotes owe |
+| `sweep-flair` | `30 0 * * *` | Take the streak flair off anyone whose streak lapsed |
+
+`sweep-flair` runs half an hour after midnight so it can never hold up the Daily, and
+reads only `flair:applied` entries scored two or more days back, at most
+`FLAIR_SWEEP_MAX_PER_RUN` of them, logging how many it left.
 
 `sweep-comments` is its own job rather than a second half of `refresh-queue`: they touch
 different data, and a throw in one must not take the other's run with it. It reads the
@@ -937,6 +986,11 @@ and `sub:count:` are wholly theirs and are deleted outright. Their row goes from
 `comments:tracked`/`comments:paid` pair — that last one is what stops the hourly sweep
 paying an account that no longer exists. And their vote comes off every question they
 answered: `voted:`, `guesses:`, `recent:` and `commented:`.
+
+It also reaches one thing that is not in Redis: the streak flair beside their name. It is
+taken off if it is ours (`isStreakFlair`) and left alone if it is not, their row goes from
+`flair:applied`, and the preview names it — `· streak flair` — because a moderator would
+least expect a game-data wipe to touch something on Reddit.
 
 **The counters are reversed, not left behind.** `voted:{questionId}` stores `"a:45:21"` —
 choice, guess, and the error the points were paid on — which are exactly the three values

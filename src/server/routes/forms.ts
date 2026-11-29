@@ -154,6 +154,9 @@ function describe(survey: PlayerSurvey): string {
   ] as const;
 
   const said = parts.filter(([count]) => count > 0).map(([count, noun]) => `${count} ${noun}`);
+  // Not a count, and not in Redis: it is on Reddit, beside their name, which
+  // makes it the one thing a moderator would least expect the wipe to reach.
+  if (survey.flair) said.push('streak flair');
   return said.length > 0 ? said.join(' · ') : 'nothing stored';
 }
 

@@ -125,7 +125,7 @@ export const keys = {
   /**
    * hash: streak, bestStreak, lastPlayedDay, points, totalPlayed, totalHits,
    * weekPoints, weekKey, coins, pity, subDay, subCount, showBlob, freeRolls,
-   * joined, earnSeq, earnSeen, pushAsked
+   * joined, earnSeq, earnSeen, pushAsked, showFlair
    *
    * Two ledgers on one hash. `points` is the leaderboard score and only ever
    * increases; `coins` is the spendable balance and goes both ways. Crediting
@@ -227,6 +227,19 @@ export const keys = {
 
   /** string: index into the shuffled house pool. */
   poolCursor: 'pool:cursor',
+
+  /**
+   * zset `userId -> daysSinceLaunch(day the flair was last written)`.
+   *
+   * Every player who currently has our flair on, and the index the sweep walks.
+   * A sorted set rather than a set because Devvit's Redis has no sets — and the
+   * score is what lets the sweep ask for only the players whose flair has not
+   * been touched since before yesterday, instead of everybody every night.
+   */
+  flairApplied: 'flair:applied',
+
+  /** `"1" | "0"`, with a TTL: whether the app account may set flair here. */
+  flairAvailable: 'flair:available',
 } as const;
 
 /**
@@ -269,6 +282,16 @@ export const userFields = {
    * no and a missing field is not consent.
    */
   pushAsked: 'pushAsked',
+
+  /**
+   * `"1" | "0"` — does this player want their streak as their flair?
+   *
+   * Absent means **off**, and that is the opposite of `showBlob` above it: that
+   * one defaults on because a drawing inside an app somebody opened is cheap to
+   * show. This labels a name in public, so a missing field is not consent. There
+   * is no "told" state because there is no first-run notice.
+   */
+  showFlair: 'showFlair',
 
   /** Boxes owed to this player that cost nothing. Spent before coins are. */
   freeRolls: 'freeRolls',

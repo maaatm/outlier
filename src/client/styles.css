@@ -2075,6 +2075,12 @@ button {
   margin-top: 7px;
 }
 
+/* The answer to a refused flair, under the switches it is about. Spaced like
+   the row above it, so it reads as part of the settings and not a new block. */
+.record__notice {
+  margin-top: 7px;
+}
+
 .setting {
   display: flex;
   flex-direction: column;

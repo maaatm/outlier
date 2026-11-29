@@ -75,6 +75,11 @@ UTC, the same moment the Daily posts.
 - **Miss a day and it resets to zero.** Your best keeps the number it reached and is never
   reduced.
 
+**Wear it, if you want to.** There is a switch in **Your record** that puts your streak
+beside your name in this subreddit — 🔥 12 — on every post and comment you make here. It
+is off until you turn it on, it comes off by itself if your streak lapses, and it never
+replaces a flair you already have.
+
 ### Asking your own question
 
 **Ask a question** in the app's menu, or **Submit a question** in the subreddit menu.
@@ -106,6 +111,7 @@ streak, so the archive stays playable. A split posted the next morning says wher
 | the four outcome names and lines | `BADGES` | `src/shared/badges.ts` |
 | three questions a day | `SUBMISSIONS_PER_DAY` | `src/shared/config.ts` |
 | streak rules, UTC day boundary | `advance()`, `toDayKey()` | `src/server/core/users.ts`, `src/shared/day.ts` |
+| the streak flair, off by default | `FLAIR_ENABLED`, `streakFlairText()` | `src/shared/config.ts`, `src/shared/streakFlair.ts` |
 
 Two numbers are deliberately left out: `PROMOTION_THRESHOLD` (10 upvotes to reach the
 Daily) and `LEADERBOARD_MIN_VOTES` (25 votes to rank). Neither changes how anyone plays,

@@ -192,6 +192,23 @@ describe('wipePlayer', () => {
     if (outcome.status === 'previewed') expect(outcome.survey.userId).toBe(WIPED);
   });
 
+  it('names the streak flair in the preview, writes nothing, and takes the index row on the wipe', async () => {
+    // This Reddit stand-in cannot read flair, which `core/streakFlair.ts` logs
+    // and survives — so what is under test here is the index row alone. The
+    // flair itself, ours or not, is covered in `streakFlair.test.ts`.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    store.zsets.set(keys.flairApplied, new Map([[WIPED, 100]]));
+
+    const preview = await wipePlayer('wiped', 'preview');
+    expect(preview.status === 'previewed' && preview.survey.flair).toBe(true);
+    expect(store.writes).toEqual([]);
+
+    const outcome = await wipePlayer('wiped', 'wipe');
+    expect(outcome.status === 'wiped' && outcome.survey.flair).toBe(true);
+    expect(store.zsets.get(keys.flairApplied)?.has(WIPED)).toBe(false);
+    vi.restoreAllMocks();
+  });
+
   it('takes the account keys and both boards with it', async () => {
     store.hashes.set(
       keys.user(WIPED),

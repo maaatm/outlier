@@ -54,6 +54,7 @@ import { claimJoin, declineJoin, readJoinState } from '../core/join.js';
 import { readPlayerBoard } from '../core/leaderboard.js';
 import { isMenuPost } from '../core/menuPost.js';
 import { readPushState, setPushOptIn } from '../core/push.js';
+import { readFlairState, setFlairOptIn, syncStreakFlair } from '../core/streakFlair.js';
 import {
   type QuestionRecord,
   getQuestion,
@@ -175,8 +176,29 @@ api.post('/api/vote', async (c) => {
   // one played out of the archive. The day is the day the vote was cast rather
   // than the day the question ran, or an archived puzzle would back-date the
   // streak to a day the player did not play.
+  // One clock for the vote and the flair that follows it, so a vote landing on
+  // midnight cannot advance the streak on one day and label it on the next.
+  const today = toDayKey();
   const award = awardFor(result.error);
-  const stats = await recordPlay(userId, { hit: result.hit, points: award.total });
+  const { stats, startedDay } = await recordPlay(
+    userId,
+    { hit: result.hit, points: award.total },
+    today
+  );
+
+  // The streak flair moves on the first vote of the day and on no other — the
+  // streak cannot change twice in a day, so later votes cost nothing here at
+  // all. `syncStreakFlair` already swallows its own failures; the `try` is a
+  // second guard on purpose, because this sits between a vote that has been
+  // recorded and the reveal that says so, and nothing a label does may cost the
+  // player that.
+  if (startedDay) {
+    try {
+      await syncStreakFlair(userId, context.username, stats.streak, today);
+    } catch (error) {
+      console.error('vote: the streak flair threw past its own guard', error);
+    }
+  }
 
   // Paid to the author of the question, not to the player who answered it. A
   // house question has no author, and `creditCoins` treats an empty id as
@@ -382,10 +404,14 @@ api.get('/api/avatar', async (c) => {
       // the shape is one shape.
       push: false,
       pushAvailable: false,
+      // Nobody to label.
+      flair: false,
+      flairAvailable: false,
+      flairBlocked: false,
     });
   }
 
-  const [equipped, owned, coins, visibility, join, push] = await Promise.all([
+  const [equipped, owned, coins, visibility, join, push, flair] = await Promise.all([
     readAvatar(userId),
     readInventory(userId),
     readCoins(userId),
@@ -395,6 +421,10 @@ api.get('/api/avatar', async (c) => {
     // whole reason the switch can be trusted: a player who turned this off in
     // Reddit's own settings sees it off here on the next open.
     readPushState(userId),
+    // Ours rather than Reddit's, so it is read from Redis — but whether the
+    // switch exists at all is the app account's moderator permission, which is
+    // somebody else's to change and is re-checked every few minutes.
+    readFlairState(userId),
   ]);
   return c.json<AvatarResponse>({
     ...equipped,
@@ -405,6 +435,10 @@ api.get('/api/avatar', async (c) => {
     freeRolls: join.freeRolls,
     push: push.optedIn,
     pushAvailable: push.available,
+    flair: flair.on,
+    flairAvailable: flair.available,
+    // Only ever true on the answer to the write that was blocked.
+    flairBlocked: false,
   });
 });
 
@@ -437,15 +471,16 @@ api.post('/api/avatar', async (c) => {
 
   // Destructured so the type narrowing below survives: a check on `body.face`
   // does not travel, a check on a const does.
-  const { face: faceId, accessory: accessoryId, showBlob, push } = body;
+  const { face: faceId, accessory: accessoryId, showBlob, push, flair } = body;
   const wantsPair = faceId !== undefined || accessoryId !== undefined;
   const wantsVisibility = typeof showBlob === 'boolean';
   const wantsPush = typeof push === 'boolean';
+  const wantsFlair = typeof flair === 'boolean';
 
   // Half a pair is not a request to change one layer — the wardrobe always
   // sends both — and a request asking for nothing at all is a client that has
   // gone wrong rather than one being economical.
-  if (!wantsPair && !wantsVisibility && !wantsPush) {
+  if (!wantsPair && !wantsVisibility && !wantsPush && !wantsFlair) {
     return c.json<ApiError>({ error: 'Malformed request.' }, 400);
   }
   if (wantsPair && (typeof faceId !== 'string' || typeof accessoryId !== 'string')) {
@@ -461,13 +496,14 @@ api.post('/api/avatar', async (c) => {
   // One wave, whichever half of the request arrived: the response says what the
   // player is wearing, owns, can spend and has chosen, and three of those four
   // are unchanged by either write.
-  const [worn, owned, coins, visibility, join, pushState] = await Promise.all([
+  const [worn, owned, coins, visibility, join, pushState, flairState] = await Promise.all([
     readAvatar(userId),
     readInventory(userId),
     readCoins(userId),
     readBlobVisibility(userId),
     readJoinState(userId),
     readPushState(userId),
+    readFlairState(userId),
   ]);
 
   if (face && accessory && (!ownsItem(owned, face) || !ownsItem(owned, accessory))) {
@@ -476,10 +512,11 @@ api.post('/api/avatar', async (c) => {
 
   const equipped: Equipped = face && accessory ? { face: face.id, accessory: accessory.id } : worn;
 
-  const [, , pushed] = await Promise.all([
+  const [, , pushed, flaired] = await Promise.all([
     face && accessory ? equipAvatar(userId, equipped) : undefined,
     wantsVisibility ? setShowBlob(userId, showBlob) : undefined,
     wantsPush ? setPushOptIn(userId, push) : undefined,
+    wantsFlair ? setFlairOptIn(userId, context.username, flair) : undefined,
   ]);
 
   return c.json<AvatarResponse>({
@@ -499,6 +536,17 @@ api.post('/api/avatar', async (c) => {
      */
     push: pushed ? pushed.optedIn : pushState.optedIn,
     pushAvailable: pushed ? pushed.available : pushState.available,
+    /*
+     * The same rule as push, for a different reason. Nothing outside the app
+     * holds this opt-in, but the write is still one somebody else can refuse:
+     * Reddit can decline the flair, and the app declines to overwrite one that
+     * is not its own. So the switch shows what `setFlairOptIn` achieved, and a
+     * yes that came back no is a switch that stays off — with `flairBlocked`
+     * saying why, when the reason is a flair the player already had.
+     */
+    flair: flaired ? flaired.on : flairState.on,
+    flairAvailable: flairState.available,
+    flairBlocked: flaired?.blocked ?? false,
   });
 });
 
