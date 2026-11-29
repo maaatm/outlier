@@ -64,7 +64,7 @@ the leaderboards — never needed moderator scope and is unaffected either way.
 ## Layout
 
 ```
-data/questions.json     130 hand-written house questions
+data/questions.json     159 hand-written house questions
 docs/writing-questions.md   the moderator guide — the thing that decides if this is fun
 src/shared/             scoring, badges, day math, coin rules, the box roll, the item
                         catalogue, comment text, notification copy — both sides
@@ -589,7 +589,7 @@ be a problem. There is no mod affordance wired to it yet.
 1. **Promoted community question** — the highest-scoring *approved* item in the queue
    with at least `PROMOTION_THRESHOLD` (10) upvotes. Approval is a manual mod step;
    unmoderated content never reaches the Daily slot.
-2. **House pool** — `data/questions.json`, 130 hand-written questions drawn in a
+2. **House pool** — `data/questions.json`, 159 hand-written questions drawn in a
    deterministic shuffled order with no repeats until the pool is exhausted. Four months
    of Dailies with zero community input. The next pass reshuffles rather than repeating
    the first.
