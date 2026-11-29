@@ -162,6 +162,39 @@ most would have exercised a path that notifies nobody. The tail is on both. Both
 same act, one by cron and one by hand. `/internal/triggers/install` is still deliberately
 without it.
 
+**The streak flair is on by default, not opt-in.** Reversed after 08 was built: absent
+`showFlair` means on (`wantsFlair` in `src/shared/streakFlair.ts`), the `showBlob` idiom,
+and only the switch turned off writes the `"0"` that keeps it away. Everything else in 08
+stands — the app still only touches a flair that is its own, a lapsed streak still comes
+down, and turning it off still lands whatever Reddit says. Two consequences, accepted:
+
+- **A player is labelled in public without having been asked.** Cameos, the one other
+  default-on disclosure, got a first-run notice for exactly this reason; 08 ruled out a
+  notice on the reveal, and that ruling stands, so the sidebar copy and the flair itself
+  are how a player finds out.
+- **The first vote of the day now costs nearly everybody the Reddit round trips** that
+  08 measured as an opted-in cost — a read of their current flair, and the write when the
+  number moves — wherever the app account is a moderator.
+
+**Prompt 08 was built the same way, with its step 0 committed unrun**, for the same
+reason as 07's: the probe needs `devvit playtest` with Reddit auth. It is its own commit,
+removed in the next — check it out, run **Outlier: probe user flair (temporary)** on
+`playoutlier_dev`, read the log. If the read-back does not return `🔥 1`, `isStreakFlair`
+guards nothing and the feature must be turned off with `FLAIR_ENABLED` until it does.
+Four calls made while building it:
+
+- **`--sun` no longer exists.** The Blocks redesign renamed the streak's colour; it is
+  `--yellow` (`#ffc93c`) now, which is what `FLAIR_BACKGROUND` repeats.
+- **`flair:applied` is scored by the player's last play day, everywhere.** The prompt says
+  "today" on the vote path, which is the same day there; on the opt-in and the sweep's
+  refresh it is not, and scoring those by today would let a flair outlive a lapsed streak
+  by a day before the sweep could see it.
+- **A removal Reddit refuses re-scores the player to 0** rather than leaving them where
+  they were, so the next sweep retries it instead of the one two days after their last
+  play. The prompt's "zRem" on opt-out happens only once the flair is actually off.
+- **The refused-flair line sits under the switches, not inside the flair's column**, which
+  is a third of a narrow block wide and would stack the sentence into a tower.
+
 ---
 
 ## House rules for every prompt

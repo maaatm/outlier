@@ -108,6 +108,10 @@
       "sweep-comments": {
         "endpoint": "/internal/tasks/sweep-comments",
         "cron": "0 * * * *"
+      },
+      "sweep-flair": {
+        "endpoint": "/internal/tasks/sweep-flair",
+        "cron": "30 0 * * *"
       }
     }
   },

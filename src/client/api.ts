@@ -156,6 +156,22 @@ export function savePush(push: boolean): Promise<AvatarResponse> {
 }
 
 /**
+ * Wear the streak as a flair in this subreddit, or stop.
+ *
+ * A fourth caller of the same endpoint, alone for the reason the other two
+ * settings are alone. Like `savePush`, a resolved promise is not a yes: the
+ * answer can come back `flair: false` because Reddit refused the write, or
+ * `flairBlocked: true` because the player already wears a flair that is not
+ * ours and the app will not overwrite it. The caller renders the response.
+ */
+export function saveFlair(flair: boolean): Promise<AvatarResponse> {
+  return request<AvatarResponse>('/api/avatar', {
+    method: 'POST',
+    body: JSON.stringify({ flair }),
+  });
+}
+
+/**
  * Open a gift box.
  *
  * No arguments, because there is nothing about this the client gets to decide:

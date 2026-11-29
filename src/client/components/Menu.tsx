@@ -71,6 +71,7 @@ import {
   fetchEarnings,
   openBox,
   saveAvatar,
+  saveFlair,
   savePush,
   saveShowBlob,
   submitQuestion,
@@ -190,7 +191,7 @@ export function Menu({
    */
   const [balance, setBalance] = useState(stats.coins);
 
-  const { avatar, equip, absorb, show, push } = useAvatar(
+  const { avatar, equip, absorb, show, push, flair } = useAvatar(
     panel === 'record' || panel === 'wardrobe',
     setBalance
   );
@@ -239,6 +240,7 @@ export function Menu({
             unseen={stats.unseenEarnings && !ledgerOpened}
             onShow={show}
             onPush={push}
+            onFlair={flair}
             onOpenLedger={() => setLedger(true)}
           />
         )}
@@ -315,6 +317,7 @@ function useAvatar(
   absorb: (box: BoxResponse) => void;
   show: (showBlob: boolean) => void;
   push: (next: boolean) => void;
+  flair: (next: boolean) => void;
 } {
   const [avatar, setAvatar] = useState<AvatarResponse | null>(null);
 
@@ -429,7 +432,39 @@ function useAvatar(
       });
   }
 
-  return { avatar, equip, absorb, show, push };
+  /**
+   * Wear the streak as a flair here, or stop.
+   *
+   * `push` again, line for line: optimistic, then reconciled against what the
+   * server says it achieved rather than what was asked. Two ways for a yes to
+   * come back no, and both are resolved promises — Reddit refusing the write,
+   * and the app refusing to overwrite a flair the player already has. The
+   * second arrives with `flairBlocked`, which is the notice under the switch.
+   *
+   * Touching the switch clears that notice straight away, because the notice is
+   * the answer to the last press and this is a new one.
+   */
+  function flair(next: boolean): void {
+    setAvatar((current) => (current ? { ...current, flair: next, flairBlocked: false } : current));
+    saveFlair(next)
+      .then((response) => {
+        setAvatar((current) =>
+          current
+            ? {
+                ...current,
+                flair: response.flair,
+                flairAvailable: response.flairAvailable,
+                flairBlocked: response.flairBlocked,
+              }
+            : current
+        );
+      })
+      .catch(() => {
+        setAvatar((current) => (current ? { ...current, flair: !next } : current));
+      });
+  }
+
+  return { avatar, equip, absorb, show, push, flair };
 }
 
 /**
@@ -605,6 +640,7 @@ function Record({
   unseen,
   onShow,
   onPush,
+  onFlair,
   onOpenLedger,
 }: {
   stats: PlayerStats;
@@ -615,6 +651,7 @@ function Record({
   unseen: boolean;
   onShow: (showBlob: boolean) => void;
   onPush: (push: boolean) => void;
+  onFlair: (flair: boolean) => void;
   onOpenLedger: () => void;
 }): React.JSX.Element {
   const rate =
@@ -669,7 +706,33 @@ function Record({
                   onChange={onPush}
                 />
               )}
+              {/* The one setting whose consequence is public: the other two
+                  decide what happens inside this app, and this one decides
+                  what is written beside the player's name on every post and
+                  comment they make in the subreddit — the comment this game
+                  writes for them included. So the visible line says where it
+                  shows, and "here" carries it because the column has no room
+                  for the subreddit's name.
+
+                  Rendered only when the app account is a moderator with flair
+                  permission, which is the only place a yes can take effect. */}
+              {avatar.flairAvailable && (
+                <Setting
+                  label="My streak beside my name here"
+                  name="Show my streak as my flair in this community"
+                  on={avatar.flair}
+                  onChange={onFlair}
+                />
+              )}
             </div>
+          )}
+          {/* Under the switches rather than inside the flair's own column,
+              which is a third of a narrow block wide and would wrap this into
+              a tower. It answers the last press and goes on the next one. */}
+          {avatar?.canSave && avatar.flairAvailable && avatar.flairBlocked && (
+            <p className="notice notice--quiet notice--cream record__notice" role="status">
+              You already have a flair here, so we left it alone.
+            </p>
           )}
         </div>
       </div>

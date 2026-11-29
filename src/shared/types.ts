@@ -456,6 +456,23 @@ export type AvatarResponse = Equipped & {
   push: boolean;
   /** False when the feature is off or the plugin did not answer. The switch does not render. */
   pushAvailable: boolean;
+  /**
+   * Whether this player wears their streak as their flair here, and whether the
+   * switch can exist at all.
+   *
+   * On this response rather than an endpoint of its own for the reason `push`
+   * is: a setting about you, on the page about you. On by default — absent on
+   * the record means on, the way `showBlob`'s does; only the switch turned off
+   * keeps it away.
+   */
+  flair: boolean;
+  /** False unless the app account may set flair in this subreddit. The switch does not render. */
+  flairAvailable: boolean;
+  /**
+   * The answer to a request to turn it on, refused because the player already
+   * wears a flair that is not ours. Only ever true on that one response.
+   */
+  flairBlocked: boolean;
 };
 
 /**
@@ -466,9 +483,14 @@ export type AvatarResponse = Equipped & {
  * and find out, so that it could send a pair back unchanged, would be a round
  * trip spent to say nothing. `push` is the third caller and the same shape
  * again: the reveal's push ask sends it alone, and Your record sends it alone
- * from the other switch. A request carrying none of the three is refused.
+ * from the other switch. `flair` is the fourth and comes only from Your record.
+ * A request carrying none of them is refused.
  */
-export type AvatarRequest = Partial<Equipped> & { showBlob?: boolean; push?: boolean };
+export type AvatarRequest = Partial<Equipped> & {
+  showBlob?: boolean;
+  push?: boolean;
+  flair?: boolean;
+};
 
 /**
  * `POST /api/box/open` — what one box gave you.

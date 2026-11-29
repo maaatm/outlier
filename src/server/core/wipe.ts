@@ -15,8 +15,14 @@
  *  1. **Keys that are entirely theirs.** `user:`, `earn:`, `inv:`, `sub:recent:`
  *     and `sub:count:` — a `del` each, and the whole key goes.
  *  2. **One row inside a shared key.** `avatars`, `users:names`, both point
- *     boards, and the `comments:tracked`/`comments:paid` pair. An `hDel` or a
- *     `zRem` each.
+ *     boards, the `comments:tracked`/`comments:paid` pair, and `flair:applied`.
+ *     An `hDel` or a `zRem` each.
+ *
+ *     The streak flair rides with the index row because it is the one thing in
+ *     this tier that is not in Redis: it is on Reddit, beside the player's name.
+ *     It comes off only if it is ours — `isStreakFlair` — for the reason
+ *     everything in `core/streakFlair.ts` follows that rule: a flair a moderator
+ *     gave somebody is not this app's to take away with its game data.
  *  3. **One row per question they touched.** `voted:`, `guesses:`, `recent:`
  *     and `commented:` are keyed by *question*, so there is no key here to
  *     derive from a userId — and Devvit's Redis has no `SCAN` to find them
@@ -82,6 +88,7 @@ import { addDays, fromDayKey, toDayKey, toWeekKey } from '../../shared/day.js';
 import { chunk } from '../../shared/push.js';
 import { decodeVote } from '../../shared/vote.js';
 import { keys, userFields, voteFields } from './keys.js';
+import { eraseStreakFlair } from './streakFlair.js';
 import { bucketFor } from './votes.js';
 
 /**
@@ -113,6 +120,12 @@ export type PlayerSurvey = {
   authored: number;
   /** Comments still inside their accrual window. */
   comments: number;
+  /**
+   * Wearing our streak flair, or still in the index the sweep walks. The flair
+   * comes off with the wipe, and a preview that did not say so would be a
+   * preview that omits something the real run does.
+   */
+  flair: boolean;
   /** Questions walked to find the two counts above. */
   scanned: number;
 };
@@ -161,6 +174,9 @@ export async function wipePlayer(username: string, mode: Mode): Promise<WipeOutc
   const record = await readRecordSummary(userId);
   const questions = await walkQuestions(userId, mode);
   const comments = await walkComments(userId, mode);
+  // Before the account keys, while `users:names` still has the name — though
+  // the resolved name from Reddit is what is used, so the order is tidiness.
+  const flair = await eraseStreakFlair(userId, player.username, mode === 'wipe');
 
   if (mode === 'wipe') await eraseAccount(userId);
 
@@ -170,6 +186,7 @@ export async function wipePlayer(username: string, mode: Mode): Promise<WipeOutc
     ...record,
     ...questions,
     comments,
+    flair,
   };
 
   if (mode === 'preview') return { status: 'previewed', survey };
@@ -181,7 +198,8 @@ export async function wipePlayer(username: string, mode: Mode): Promise<WipeOutc
   console.log(
     `wipe-player: erased ${player.username} (${userId}) — ` +
       `${survey.votes} votes over ${survey.scanned} questions, ${survey.authored} bylines, ` +
-      `${survey.comments} tracked comments, ${survey.points} points, ${survey.coins} coins`
+      `${survey.comments} tracked comments, ${survey.points} points, ${survey.coins} coins` +
+      (survey.flair ? ', and the streak flair' : '')
   );
 
   return { status: 'wiped', survey };

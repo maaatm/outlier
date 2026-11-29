@@ -234,6 +234,21 @@ export function advance(record: UserRecord, play: Play, today: string): Advanced
 }
 
 /**
+ * What `recordPlay` hands back: the stats the reveal shows, and one fact the
+ * client never needs.
+ *
+ * `startedDay` is "this was the player's first vote of the UTC day" — the same
+ * boundary `advance` pays the daily coin on, read off the same comparison. It
+ * lives beside `PlayerStats` rather than inside it because that type is on the
+ * wire, and this is a fact for the server's own follow-up work (the streak flair)
+ * rather than something any screen renders.
+ */
+export type RecordedPlay = {
+  stats: PlayerStats;
+  startedDay: boolean;
+};
+
+/**
  * Record a vote against a player. Every vote calls this — the Daily, an open
  * question, or one played out of the archive, all on the day it was cast.
  *
@@ -245,7 +260,7 @@ export async function recordPlay(
   userId: string,
   play: Play,
   today: string = toDayKey()
-): Promise<PlayerStats> {
+): Promise<RecordedPlay> {
   const record = await getUser(userId);
   const next = advance(record, play, today);
 
@@ -283,7 +298,7 @@ export async function recordPlay(
   await writeBoards(userId, next, record.weekKey !== next.weekKey, today);
   await rememberName(userId);
 
-  return {
+  const stats: PlayerStats = {
     streak: next.streak,
     bestStreak: next.bestStreak,
     points: next.points,
@@ -296,6 +311,12 @@ export async function recordPlay(
     // dot without re-reading the counters it just moved.
     unseenEarnings: next.earnSeq > next.earnSeen || next.coinsEarned > 0,
   };
+
+  // Read off the record fetched at the top, so knowing it costs nothing. A clock
+  // that went backwards (`advance`'s `gap < 0` branch) leaves `lastPlayedDay`
+  // ahead of today, which is not today, which reads as a new day here — and that
+  // only costs an opted-in player one flair read that changes nothing.
+  return { stats, startedDay: record.lastPlayedDay !== today };
 }
 
 /**

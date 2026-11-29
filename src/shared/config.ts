@@ -361,3 +361,51 @@ export const WIPE_SCAN_BATCH = 50;
  */
 export const WIPE_DAY_LOOKBACK = Math.ceil(SUBMISSION_COUNT_TTL_SECONDS / (24 * 60 * 60)) + 1;
 export const WIPE_WEEK_LOOKBACK = Math.ceil(WEEK_BOARD_TTL_SECONDS / (7 * 24 * 60 * 60)) + 1;
+
+/*
+ * ── Streak flair ──────────────────────────────────────────────────────────
+ *
+ * On by default, off with one switch, and the only thing in this game that
+ * labels a player in public. The app account does the writing, so it only works where the app
+ * has been added to the mod team with the flair permission.
+ */
+
+/** The master switch. False: the switch never renders and nothing is written. */
+export const FLAIR_ENABLED = true;
+
+/** The lowest streak worth a flair. Below it there is no flair, never `🔥 0`. */
+export const FLAIR_MIN_STREAK = 1;
+
+/** CSS class on the flair, so a subreddit's own stylesheet can restyle it. */
+export const FLAIR_CSS_CLASS = 'outlier-streak';
+
+/**
+ * Flair colours. Flair is drawn by Reddit, outside this app's stylesheet, so the
+ * streak's colour has to be repeated here — and this is the one place a CSS
+ * variable lives twice, so the two will drift unless whoever changes one is told
+ * about the other. The source is `--yellow` in `src/client/styles.css`, which is
+ * what `.stat--live` paints a live streak with: the prompt that specified this
+ * called it `--sun`, the stylesheet's name for it before the Blocks redesign.
+ *
+ * Dark text, because that is what the app itself puts on yellow (`--ink`).
+ */
+export const FLAIR_BACKGROUND = '#ffc93c'; // --yellow in styles.css
+export const FLAIR_TEXT_COLOR = 'dark' as const; // `FlairTextColor` is 'light' | 'dark'
+
+/**
+ * How long "the app is allowed to set flair here" is believed.
+ *
+ * A cache, which the push prompt argues against for a boolean somebody else can
+ * change — and the difference is the cost of being wrong. A stale `true` makes a
+ * write fail and be reported; a stale `false` hides a switch for five minutes.
+ * Neither is a lie on a screen that matters, and the check is two API calls.
+ */
+export const FLAIR_AVAILABILITY_TTL_SECONDS = 300;
+
+/**
+ * The most players one sweep run will touch. It only reads players whose flair
+ * is on and who have not played for two days, so this is a bound rather than a
+ * plan: past it the run logs what it left, because a silent truncation reads as
+ * "everybody is up to date" — and the rest are picked up the next night.
+ */
+export const FLAIR_SWEEP_MAX_PER_RUN = 500;
