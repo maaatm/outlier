@@ -13,6 +13,7 @@ assuming the previous prompt is still in the window.
 | 05 | [Crowd cameos](05-crowd-cameos.md) | 03, 04 | medium |
 | 06 | [Ask a question](06-ask-a-question.md) | 01 | medium |
 | 07 | [Push notifications, opt-in](07-push-notifications.md) | 01, 03 | medium |
+| 08 | [Streak flair, opt-in](08-streak-flair.md) | 03, 07 | small–medium |
 
 Run them in order. 01 and 02 are independently shippable and touch nothing the others
 need. 03 is the point at which a player can see a blob at all; 04 is what makes acquiring
