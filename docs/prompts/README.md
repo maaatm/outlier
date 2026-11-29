@@ -14,7 +14,6 @@ assuming the previous prompt is still in the window.
 | 06 | [Ask a question](06-ask-a-question.md) | 01 | medium |
 | 07 | [Push notifications, opt-in](07-push-notifications.md) | 01, 03 | medium |
 | 08 | [Streak flair, opt-in](08-streak-flair.md) | 03, 07 | small–medium |
-| 08 | [Streak flair, opt-in](08-streak-flair.md) | 03, 07 | small–medium |
 
 Run them in order. 01 and 02 are independently shippable and touch nothing the others
 need. 03 is the point at which a player can see a blob at all; 04 is what makes acquiring
@@ -162,6 +161,20 @@ today's Daily now**, which is `routes/menu.ts` — as written, the two checks th
 most would have exercised a path that notifies nobody. The tail is on both. Both are the
 same act, one by cron and one by hand. `/internal/triggers/install` is still deliberately
 without it.
+
+**The streak flair is on by default, not opt-in.** Reversed after 08 was built: absent
+`showFlair` means on (`wantsFlair` in `src/shared/streakFlair.ts`), the `showBlob` idiom,
+and only the switch turned off writes the `"0"` that keeps it away. Everything else in 08
+stands — the app still only touches a flair that is its own, a lapsed streak still comes
+down, and turning it off still lands whatever Reddit says. Two consequences, accepted:
+
+- **A player is labelled in public without having been asked.** Cameos, the one other
+  default-on disclosure, got a first-run notice for exactly this reason; 08 ruled out a
+  notice on the reveal, and that ruling stands, so the sidebar copy and the flair itself
+  are how a player finds out.
+- **The first vote of the day now costs nearly everybody the Reddit round trips** that
+  08 measured as an opted-in cost — a read of their current flair, and the write when the
+  number moves — wherever the app account is a moderator.
 
 **Prompt 08 was built the same way, with its step 0 committed unrun**, for the same
 reason as 07's: the probe needs `devvit playtest` with Reddit auth. It is its own commit,

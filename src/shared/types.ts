@@ -461,8 +461,9 @@ export type AvatarResponse = Equipped & {
    * switch can exist at all.
    *
    * On this response rather than an endpoint of its own for the reason `push`
-   * is: a setting about you, on the page about you. Off by default — absent on
-   * the record means off, because this one labels a name in public.
+   * is: a setting about you, on the page about you. On by default — absent on
+   * the record means on, the way `showBlob`'s does; only the switch turned off
+   * keeps it away.
    */
   flair: boolean;
   /** False unless the app account may set flair in this subreddit. The switch does not render. */

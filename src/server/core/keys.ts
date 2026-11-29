@@ -286,9 +286,10 @@ export const userFields = {
   /**
    * `"1" | "0"` — does this player want their streak as their flair?
    *
-   * Absent means **off**, and that is the opposite of `showBlob` above it: that
-   * one defaults on because a drawing inside an app somebody opened is cheap to
-   * show. This labels a name in public, so a missing field is not consent. There
+   * Absent means **on**, the same as `showBlob` above it, so nobody has to be
+   * back-filled and everyone already playing gets it on their next first vote of
+   * a day. Only `"0"`, the switch turned off, keeps it away — read it through
+   * `wantsFlair` rather than comparing, so the default lives in one place. There
    * is no "told" state because there is no first-run notice.
    */
   showFlair: 'showFlair',

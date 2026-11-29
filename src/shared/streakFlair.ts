@@ -44,6 +44,19 @@ export function isStreakFlair(text: string | undefined): boolean {
   return typeof text === 'string' && OURS.test(text);
 }
 
+/**
+ * Does the stored `showFlair` field mean this player wants the flair?
+ *
+ * On unless they said no: absent is a yes, the way `showBlob`'s is, so every
+ * player who was already playing before the flair existed gets it on their next
+ * first vote of a day without anything being back-filled. Only an explicit `"0"`
+ * — the switch turned off — keeps it away. Anything else that is not `"0"` is
+ * read as on, because the only writers are this feature's own two values.
+ */
+export function wantsFlair(stored: string | null | undefined): boolean {
+  return stored !== '0';
+}
+
 /** What to do about one player's flair. See `flairAction`. */
 export type FlairAction = 'set' | 'remove' | 'leave' | 'blocked';
 

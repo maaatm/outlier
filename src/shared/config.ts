@@ -365,8 +365,8 @@ export const WIPE_WEEK_LOOKBACK = Math.ceil(WEEK_BOARD_TTL_SECONDS / (7 * 24 * 6
 /*
  * ── Streak flair ──────────────────────────────────────────────────────────
  *
- * Opt-in, off by default, and the only thing in this game that labels a player
- * in public. The app account does the writing, so it only works where the app
+ * On by default, off with one switch, and the only thing in this game that
+ * labels a player in public. The app account does the writing, so it only works where the app
  * has been added to the mod team with the flair permission.
  */
 
@@ -403,8 +403,9 @@ export const FLAIR_TEXT_COLOR = 'dark' as const; // `FlairTextColor` is 'light' 
 export const FLAIR_AVAILABILITY_TTL_SECONDS = 300;
 
 /**
- * The most players one sweep run will touch. The population is opt-in and
- * small, so this is a bound rather than a plan: past it the run logs what it
- * left, because a silent truncation reads as "everybody is up to date".
+ * The most players one sweep run will touch. It only reads players whose flair
+ * is on and who have not played for two days, so this is a bound rather than a
+ * plan: past it the run logs what it left, because a silent truncation reads as
+ * "everybody is up to date" — and the rest are picked up the next night.
  */
 export const FLAIR_SWEEP_MAX_PER_RUN = 500;

@@ -377,20 +377,24 @@ notification is this app reaching a phone in somebody's pocket, so absent consen
   ever enqueued. Nothing in `core/push.ts` throws, so a plugin that stops answering costs
   the subreddit a buzz and never its Daily.
 
-### Streak flair, opt-in
+### Streak flair, on by default
 
-A player can choose to wear their current streak as their user flair in the subreddit:
-`🔥 12` beside their name on every post and comment they make there — including the
-comment this game writes for them on the reveal. It is the only part of the game that
-decorates somebody's identity outside the app, so it ships **off** and consent is the
-whole design.
+Every player wears their current streak as their user flair in the subreddit — `🔥 12`
+beside their name on every post and comment they make there, including the comment this
+game writes for them on the reveal — unless they turn it off in Your record. It is the
+only part of the game that decorates somebody's identity outside the app.
 
-- **The consent is ours to keep.** A player cannot set their own flair through this app —
-  `asUser` has no flair scope — so every write is the app account acting on somebody who
-  asked it to. Reddit has no ledger for "let an app label me", so the answer lives on the
-  `user:` hash as `showFlair`, and absent means off. Turning it off writes `"0"` before
-  Reddit is asked to do anything, so a refused removal never shows a no as a yes; the
-  nightly sweep retries the removal.
+- **On unless they say no.** A player cannot set their own flair through this app —
+  `asUser` has no flair scope — so every write is the app account's. Reddit has no ledger
+  for "let an app label me", so the answer lives on the `user:` hash as `showFlair`, and
+  absent means **on**, the `showBlob` idiom: nobody is back-filled, and a player who was
+  already playing gets the flair on their next first vote of a day. The switch is the
+  whole of their control over it, so turning it off writes `"0"` before Reddit is asked to
+  do anything, a refused removal never shows a no as a yes, and the nightly sweep retries
+  the removal.
+- **There is no first-run notice.** Cameos, the other thing on by default that shows a
+  player to other people, carry one. This does not — the sidebar copy and the switch are
+  where a player learns it exists, and the flair itself is the first they will see of it.
 - **Only our own flair is touched.** Every write is preceded by a read of the flair the
   player wears now, and `isStreakFlair` — an exact match on `^🔥 \d+$` — decides whether it
   is ours. A flair a moderator gave somebody, or one they chose, is never overwritten or
@@ -403,7 +407,11 @@ whole design.
   coin, and on no later vote — the streak cannot move twice in a day.
 - **A lapsed streak takes the flair down; it never says `🔥 0`.** `sweep-flair` walks
   `flair:applied`, which holds only players wearing ours, scored by their last play day,
-  so it reads exactly the ones who may have lapsed.
+  so it reads exactly the ones who may have lapsed rather than every player wearing it.
+- **The first vote of the day costs everybody a little.** With the flair on by default,
+  that vote reads the player's current flair from Reddit (two calls) and writes it when
+  the number moved, for every player who has not switched it off, wherever the app is a
+  moderator. Later votes that day cost nothing.
 - **It needs two things from the subreddit, and the code can check only one.** The app
   account must be a moderator with the flair permission, or the switch does not render.
   And user flair must be switched on (Mod Tools → Flair → *Enable user flair in this

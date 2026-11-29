@@ -18,10 +18,12 @@
  * skipped to save a round trip: a write made blind is the one way this file can
  * delete something it had no right to.
  *
- * **The preference is ours, and turning it off always lands.** There is no
- * Reddit-side ledger for "let an app label me", so `showFlair` is the only record
- * of consent there is. Switching off writes `"0"` before Reddit is asked to do
- * anything, and whatever Reddit says next does not change that answer — a player
+ * **On by default, and turning it off always lands.** There is no Reddit-side
+ * ledger for "let an app label me", so `showFlair` is the only record of a
+ * player's answer, and an absent field means on — the `showBlob` idiom, decided
+ * after the prompt that specified this feature asked for the opposite. That makes
+ * the off switch the whole of a player's control over it, so switching off
+ * writes `"0"` before Reddit is asked to do anything, and whatever Reddit says next does not change that answer — a player
  * who said no must never be reported as having said yes because an API call
  * failed. A removal Reddit refuses is left in `flair:applied` for the nightly
  * sweep to retry.
@@ -51,14 +53,20 @@ import {
   FLAIR_TEXT_COLOR,
 } from '../../shared/config.js';
 import { toDayKey } from '../../shared/day.js';
-import { type FlairAction, flairAction, isStreakFlair, streakFlairText } from '../../shared/streakFlair.js';
+import {
+  type FlairAction,
+  flairAction,
+  isStreakFlair,
+  streakFlairText,
+  wantsFlair,
+} from '../../shared/streakFlair.js';
 import { keys, userFields } from './keys.js';
 import { type UserRecord, getUser, projectStats } from './users.js';
 
 export type FlairState = {
   /** The feature is on and the app account may set flair here. False hides the switch. */
   available: boolean;
-  /** The player has opted in — reported false whenever `available` is. */
+  /** The player wants it — on unless they turned it off; false whenever `available` is. */
   on: boolean;
 };
 
@@ -81,12 +89,17 @@ export type SweepResult = {
 const OFF: FlairOptIn = { on: false, blocked: false };
 
 /**
- * Whether this player has opted in, and whether the switch should exist at all.
+ * Whether this player wants the flair, and whether the switch should exist at all.
  *
  * Unavailable reports `on: false` regardless of what is stored: a switch that
  * does not render must not leave behind a setting that cannot take effect. The
  * stored answer is not touched, so the day the app is made a moderator, everyone
- * who said yes is a yes again without having to say it twice.
+ * who did not say no is labelled again without anybody having to say anything.
+ *
+ * "On" is the preference, not a promise that the flair is showing: a player who
+ * never touched the switch and wears a flair a moderator gave them reads as on,
+ * and keeps the moderator's flair. Knowing which is which would cost two Reddit
+ * calls on every open of Your record and the wardrobe.
  */
 export async function readFlairState(userId: string): Promise<FlairState> {
   try {
@@ -94,7 +107,7 @@ export async function readFlairState(userId: string): Promise<FlairState> {
       isAvailable(),
       redis.hGet(keys.user(userId), userFields.showFlair),
     ]);
-    return { available, on: available && stored === '1' };
+    return { available, on: available && wantsFlair(stored) };
   } catch (error) {
     console.error('streak-flair: could not read the opt-in', error);
     return { available: false, on: false };
@@ -156,16 +169,17 @@ export async function setFlairOptIn(
 }
 
 /**
- * Put today's streak on an opted-in player's name. Called on the first vote of
+ * Put today's streak on a player's name. Called on the first vote of
  * the UTC day and never on a later one, because the streak cannot move twice in
  * a day and a second write would be an API call spent saying what the flair
  * already says.
  *
- * The `hGet` at the top is the whole cost to everyone who has not opted in, and
- * they pay it once a day. Everything after it is theirs who asked: an
- * availability read (cached), a lookup of the account, a read of the flair they
- * are wearing, and — when the number moved — the write. The time it took is
- * logged so the added latency on the vote can be read straight off a playtest.
+ * With the flair on by default this runs for nearly everybody, once a day: the
+ * `hGet` at the top, an availability read (cached), and then — wherever the app
+ * account is a moderator — a lookup of the account, a read of the flair they are
+ * wearing, and, when the number moved, the write. Only a player who switched it
+ * off stops at the `hGet`. The time it took is logged so the added latency on
+ * the vote can be read straight off a playtest.
  */
 export async function syncStreakFlair(
   userId: string,
@@ -175,7 +189,7 @@ export async function syncStreakFlair(
 ): Promise<void> {
   const started = Date.now();
   try {
-    if ((await redis.hGet(keys.user(userId), userFields.showFlair)) !== '1') return;
+    if (!wantsFlair(await redis.hGet(keys.user(userId), userFields.showFlair))) return;
     if (!(await isAvailable())) return;
 
     const name = await nameFor(userId, username);
@@ -193,8 +207,10 @@ export async function syncStreakFlair(
     if (wearsOurs(action, current)) {
       await redis.zAdd(keys.flairApplied, { member: userId, score: daysSinceLaunch(today) });
     } else {
-      // A moderator gave them a flair since they opted in. Theirs now; ours is
-      // not on the name, so the sweep has nothing to watch.
+      // They wear a flair that is not ours — a moderator's, or one they chose.
+      // Theirs; ours is not on the name, so the sweep has nothing to watch. It
+      // is read again on their next first vote, which is how ours appears if
+      // the other one is ever taken off.
       await redis.zRem(keys.flairApplied, [userId]);
     }
 
@@ -210,9 +226,10 @@ export async function syncStreakFlair(
  *
  * A lapsed streak takes the flair down rather than saying `🔥 0`: a flair that
  * says 12 on somebody who stopped a month ago is the one way this feature can
- * lie in public. The walk is only over players who have our flair on, which is
- * opt-in and small — that is the whole argument for affording a nightly job at
- * all, where a reminder that had to touch everybody was cut.
+ * lie in public. The walk is only over players who have our flair on *and*
+ * have not played for two days — with the flair on by default the first half is
+ * most active players, so it is the second half, read straight off the zset's
+ * score, that keeps this a bounded nightly job.
  *
  * Candidates are read by score: anybody whose last play day is two or more days
  * back. Everyone else played yesterday or today and their flair is current. One
@@ -281,7 +298,7 @@ async function sweepOne(
   }
 
   const streak = projectStats(record, today).streak;
-  const action = flairAction({ optedIn: stored === '1', streak, current });
+  const action = flairAction({ optedIn: wantsFlair(stored), streak, current });
   await apply(action, subredditName, name, streak);
 
   if (action === 'remove') result.removed++;

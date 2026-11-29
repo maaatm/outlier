@@ -112,7 +112,7 @@ vi.mock('@devvit/web/server', () => {
   };
 });
 
-const { flairAction, isStreakFlair, streakFlairText } = await import(
+const { flairAction, isStreakFlair, streakFlairText, wantsFlair } = await import(
   '../src/shared/streakFlair.js'
 );
 const { keys, userFields } = await import('../src/server/core/keys.js');
@@ -203,6 +203,15 @@ describe('isStreakFlair', () => {
     expect(isStreakFlair(undefined)).toBe(false);
     expect(isStreakFlair('top 🔥 12')).toBe(false);
     expect(isStreakFlair('🔥 12\n')).toBe(false);
+  });
+});
+
+describe('wantsFlair', () => {
+  it('is on unless the player said no', () => {
+    expect(wantsFlair(undefined)).toBe(true);
+    expect(wantsFlair(null)).toBe(true);
+    expect(wantsFlair('1')).toBe(true);
+    expect(wantsFlair('0')).toBe(false);
   });
 });
 
@@ -364,6 +373,14 @@ describe('availability', () => {
     expect(showFlair(ADA)).toBe('1');
   });
 
+  it('reads a player who never touched the switch as on', async () => {
+    seedPlayer(ADA, 'ada', { streak: 3, lastPlayedDay: TODAY });
+    expect(await readFlairState(ADA)).toEqual({ available: true, on: true });
+
+    seedPlayer(ADA, 'ada', { streak: 3, lastPlayedDay: TODAY, showFlair: '0' });
+    expect(await readFlairState(ADA)).toEqual({ available: true, on: false });
+  });
+
   it('`all` counts as flair permission', async () => {
     seedPlayer(ADA, 'ada', { streak: 3, lastPlayedDay: TODAY, showFlair: '1' });
     store.permissions = ['all'];
@@ -396,12 +413,28 @@ describe('syncStreakFlair', () => {
     expect(store.calls.set).toEqual([]);
   });
 
-  it('does nothing at all for a player who never opted in', async () => {
+  it('labels a player who never touched the switch — on is the default', async () => {
     seedPlayer(ADA, 'ada', { streak: 4, lastPlayedDay: TODAY });
+
+    await syncStreakFlair(ADA, 'ada', 4, TODAY);
+    expect(store.flairs.get('ada')).toBe('🔥 4');
+    expect(indexed(ADA)).toBe(daysSinceLaunch(TODAY));
+  });
+
+  it('does nothing at all for a player who turned it off', async () => {
+    seedPlayer(ADA, 'ada', { streak: 4, lastPlayedDay: TODAY, showFlair: '0' });
 
     await syncStreakFlair(ADA, 'ada', 4, TODAY);
     expect(store.calls.set).toEqual([]);
     expect(store.strings.has(keys.flairAvailable)).toBe(false);
+  });
+
+  it('still leaves a foreign flair alone on a player who never touched the switch', async () => {
+    seedPlayer(ADA, 'ada', { streak: 4, lastPlayedDay: TODAY }, 'Mod pick');
+
+    await syncStreakFlair(ADA, 'ada', 4, TODAY);
+    expect(store.calls.set).toEqual([]);
+    expect(store.flairs.get('ada')).toBe('Mod pick');
   });
 
   it('falls back to the stored name when the request carries none', async () => {
@@ -421,6 +454,14 @@ describe('sweepStreakFlairs', () => {
     expect(result).toMatchObject({ checked: 1, removed: 1, refreshed: 0, dropped: 0, left: 0 });
     expect(store.flairs.has('ada')).toBe(false);
     expect(indexed(ADA)).toBeUndefined();
+  });
+
+  it('removes a lapsed flair from a player who never touched the switch', async () => {
+    seedPlayer(ADA, 'ada', { streak: 9, lastPlayedDay: LONG_AGO }, '🔥 9');
+    store.zsets.set(keys.flairApplied, new Map([[ADA, daysSinceLaunch(LONG_AGO)]]));
+
+    expect((await sweepStreakFlairs(TODAY)).removed).toBe(1);
+    expect(store.flairs.has('ada')).toBe(false);
   });
 
   it('refreshes a stale score whose streak is still alive', async () => {
